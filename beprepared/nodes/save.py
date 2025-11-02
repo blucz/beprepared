@@ -1,5 +1,7 @@
 from beprepared.node import Node
 from beprepared.dataset import Dataset
+from beprepared.image import Image
+from beprepared.video import Video
 from beprepared.utils import copy_or_hardlink
 from typing import List, Dict
 import numpy as np
@@ -10,7 +12,7 @@ import os
 from collections import defaultdict
 
 class Save(Node):
-    '''Saves images and captions to a directory, following foo.jpg, foo.txt, bar.jpg, bar.txt, etc. Additionally, an `index.html` file is generated that displays the images and their properties for evaluation purposes.''' 
+    '''Saves images/videos and captions to a directory, following foo.jpg, foo.txt, bar.jpg, bar.txt, etc. Additionally, an `index.html` file is generated that displays the media and their properties for evaluation purposes.''' 
     def __init__(self, dir=None, captions=True, sidecars=True, caption_ext=".txt"):
         '''Initializes the Save node
 
@@ -88,25 +90,33 @@ def generate_html(dst_path: str, images: List, used_names: Dict[str, int]):
     with open(html_path, 'w') as f:
         f.write("<html><head><title>Dataset</title></head><body>\n")
         f.write("<table border='1' style='width:100%; border-collapse: collapse;'>\n")
-        f.write("<tr><th>Image</th><th>Properties</th></tr>\n")
-        for image in images:
-            objectid      = image.objectid.value
-            original_path = image.original_path.value
-            ext           = image.ext.value
+        f.write("<tr><th>Media</th><th>Properties</th></tr>\n")
+        for item in images:
+            objectid      = item.objectid.value
+            original_path = item.original_path.value
+            ext           = item.ext.value
             base_filename = os.path.basename(original_path)[:80]    # limit length to keep filesystems happy.
             # Get suffix for HTML display
             suffix = ""
             count = used_names[f"{base_filename}_{objectid}"] - 1
             if count > 0:
                 suffix = f"_{count}"
-            image_filename = f"{base_filename}_{objectid}{suffix}{ext}"
-            image_filename_encoded = urllib.parse.quote(image_filename)
-            caption = image.caption.value if image.caption.has_value else ""
+            media_filename = f"{base_filename}_{objectid}{suffix}{ext}"
+            media_filename_encoded = urllib.parse.quote(media_filename)
+            caption = item.caption.value if item.caption.has_value else ""
+
             f.write("<tr>\n")
-            f.write(f"<td><img src='{image_filename_encoded}' loading='lazy' style='max-width:300px;'></td>\n")
+
+            # Check if this is a video or image
+            is_video = isinstance(item, Video)
+            if is_video:
+                f.write(f"<td><video src='{media_filename_encoded}' controls style='max-width:300px; max-height:300px;'></video></td>\n")
+            else:
+                f.write(f"<td><img src='{media_filename_encoded}' loading='lazy' style='max-width:300px;'></td>\n")
+
             f.write("<td style='padding: 8px'>\n")
 
-            for k,v in image.props.items():
+            for k,v in item.props.items():
                 if k.startswith('_') :
                     continue
                 if not v.has_value: continue

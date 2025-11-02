@@ -4,6 +4,7 @@ from beprepared.node import Node
 from beprepared.web import Applet
 from beprepared.workspace import Workspace
 from beprepared.image import Image
+from beprepared.video import Video
 from beprepared.properties import CachedProperty, ConstProperty, ComputedProperty
 
 from fastapi import Request
@@ -60,9 +61,10 @@ class HumanCaptionApplet(Applet):
                             caption = source.value
                     
                     images_list.append({
-                        "id": idx, 
+                        "id": idx,
                         "caption": str(caption) if caption else "",
-                        "objectid": image.objectid.value if image.objectid.has_value else ""
+                        "objectid": image.objectid.value if image.objectid.has_value else "",
+                        "is_video": isinstance(image, Video)
                     })
                 
                 images_data = {

@@ -8,7 +8,8 @@
         <div :style="{visibility: canGoPrevious ? 'visible' : 'hidden' }" @click="prevImage" class='left-right-button left-button'><i class="bi bi-arrow-left-circle"></i></div>
 
         <div v-if='!done' class='image-container p-4 rounded'>
-          <img :src="currentImageSrc" class="rounded main-image"/>
+          <video v-if="currentImage && currentImage.is_video" :src="currentImageSrc" class="rounded main-image" controls autoplay loop muted></video>
+          <img v-else :src="currentImageSrc" class="rounded main-image"/>
           <div class='x-of-y'>{{currentIndex+1}} / {{images.length}}</div>
         </div>
         <div v-else class='image-container p-4 rounded d-flex flex-row justify-content-center align-items-center continue-button'>

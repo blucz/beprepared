@@ -16,7 +16,8 @@
 
         <!-- Image section -->
         <div class='image-section'>
-          <img :src="currentImageSrc" class="main-image"/>
+          <video v-if="currentImage && currentImage.is_video" :src="currentImageSrc" class="main-image" controls autoplay loop muted></video>
+          <img v-else :src="currentImageSrc" class="main-image"/>
         </div>
 
         <!-- Caption section -->

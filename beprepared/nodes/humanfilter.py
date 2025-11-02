@@ -11,6 +11,7 @@ from sklearn.utils import resample
 import numpy as np
 
 from beprepared.image import Image
+from beprepared.video import Video
 from beprepared.workspace import Workspace, Abort
 from beprepared.node import Node
 from beprepared.dataset import Dataset
@@ -33,9 +34,9 @@ class HumanFilterApplet(Applet):
         # Map image IDs to images and properties
         @self.app.get("/api/images")
         def get_images():
-            images_data = [{"id": idx, "objectid": image.objectid.value } 
-                            for idx,image in enumerate(self.images_to_filter)
-                            if not image.passed_human_filter.has_value]
+            images_data = [{"id": idx, "objectid": item.objectid.value, "is_video": isinstance(item, Video)}
+                            for idx,item in enumerate(self.images_to_filter)
+                            if not item.passed_human_filter.has_value]
             random.shuffle(images_data)
             return {"images": images_data, "domain": self.domain}
 

@@ -2,11 +2,15 @@ from beprepared.node import Node
 from beprepared.dataset import Dataset
 from beprepared.workspace import Abort
 from beprepared.properties import CachedProperty, ConstProperty
+from beprepared.video import Video
+from beprepared.video_utils import resize_video
 from .utils import tqdm
 from PIL import Image
 import numpy as np
 import cv2
 from io import BytesIO
+import tempfile
+import os
 
 import torchvision.transforms
 torchvision.transforms.functional_tensor = torchvision.transforms.functional
@@ -19,21 +23,25 @@ class UpscaleMethod:
     SWINIR = "SWINIR"
 
 class Upscale(Node):
-    '''Upscales images to a specified minimum edge length'''
-    def __init__(self, method=UpscaleMethod.PIL, min_edge=1024, format='PNG'):
+    '''Upscales images and videos to a specified minimum edge length'''
+    def __init__(self, method=UpscaleMethod.PIL, min_edge=1024, format='PNG', video_codec='libx264', crf=23):
         '''Initializes the Upscale node
 
         Args:
-            method (str): The method to use for upscaling (e.g., 'PIL', 'ESRGAN', 'SWINIR')
+            method (str): The method to use for upscaling images (e.g., 'PIL', 'ESRGAN', 'SWINIR')
             min_edge (int): The minimum edge length for the upscaling
             format (str): The format to save the upscaled images in (e.g., 'PNG', 'JPEG')
+            video_codec (str): Video codec to use for video upscaling (default: 'libx264')
+            crf (int): Constant Rate Factor for video quality (0-51, lower is better, default: 23)
 
-        **NOTE: The ESRGAN method is currently broken due to a bug in basicsr.**
+        **NOTE: The ESRGAN method is currently broken due to a bug in basicsr. Only applies to images.**
         '''
         super().__init__()
         self.min_edge = min_edge
-        self.method   = method 
+        self.method   = method
         self.format   = format
+        self.video_codec = video_codec
+        self.crf = crf
 
     def upscale_image_pil(self, image, min_edge):
         # Load the image using Pillow
@@ -130,6 +138,54 @@ class Upscale(Node):
             'objectid': objectid
         }
 
+    def upscale_video(self, video, min_edge):
+        """Upscale a video using ffmpeg"""
+        video_path = self.workspace.get_path(video)
+        width, height = video.width.value, video.height.value
+
+        self.log.debug(f"Upscaling video {video_path} using ffmpeg")
+        self.log.debug(f"Original size: {width}x{height}")
+
+        # Calculate new dimensions
+        if width < height:
+            new_width = min_edge
+            new_height = int((min_edge / width) * height)
+        else:
+            new_height = min_edge
+            new_width = int((min_edge / height) * width)
+
+        self.log.debug(f"New size: {new_width}x{new_height}")
+
+        # Create temp output file
+        with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tmp_output:
+            output_path = tmp_output.name
+
+        try:
+            resize_video(
+                video_path,
+                output_path,
+                new_width,
+                new_height,
+                maintain_aspect=True,
+                video_codec=self.video_codec,
+                crf=self.crf
+            )
+
+            # Read resized video
+            with open(output_path, 'rb') as f:
+                video_bytes = f.read()
+
+            objectid = self.workspace.put_object(video_bytes)
+
+            return {
+                'width': new_width,
+                'height': new_height,
+                'objectid': objectid
+            }
+        finally:
+            if os.path.exists(output_path):
+                os.unlink(output_path)
+
     def upscale_image_esrgan(self, image, min_edge):
         # Load the image using Pillow
         image_path = self.workspace.get_path(image)
@@ -179,63 +235,80 @@ class Upscale(Node):
         toconvert = []
         mapping = { x: x for x in dataset.images }
 
-        def newimage(image): 
-            data = image._upscale_data.value
+        def newitem(item):
+            data = item._upscale_data.value
             width = data['width']
             height = data['height']
             objectid = data['objectid']
-            return image.with_props({
+            is_video = isinstance(item, Video)
+
+            props = {
                 'width':  ConstProperty(width),
                 'height': ConstProperty(height),
-                'format': ConstProperty(self.format),
                 'upscale_info': ConstProperty({
-                    'method': self.method,
+                    'method': 'ffmpeg' if is_video else self.method,
                     'min_edge': self.min_edge,
-                    'original_width': image.width.value,
-                    'original_height': image.height.value,
+                    'original_width': item.width.value,
+                    'original_height': item.height.value,
                     'scaled_width': width,
                     'scaled_height': height
                 }),
                 'objectid': ConstProperty(objectid)
-            })
+            }
 
-        for image in dataset.images:
-            self.log.info(f"Checking {image.original_path.value}")
-            if min(image.width.value, image.height.value) >= self.min_edge:
-                self.log.info(f"Skipping upscaling for {image.original_path.value} as the shortest side is >= {self.min_edge}px.")
+            # Only set format for images
+            if not is_video:
+                props['format'] = ConstProperty(self.format)
+
+            return item.with_props(props)
+
+        for item in dataset.images:
+            self.log.info(f"Checking {item.original_path.value}")
+            if min(item.width.value, item.height.value) >= self.min_edge:
+                self.log.info(f"Skipping upscaling for {item.original_path.value} as the shortest side is >= {self.min_edge}px.")
                 continue
-            image._upscale_data = CachedProperty('upscale', "v1", self.method, self.min_edge, image)
-            if image._upscale_data.has_value:
-                self.log.info(f"Using cached upscale data for {image.original_path.value}")
-                self.log.info(f"data: {image._upscale_data.value}")
-                mapping[image] = newimage(image)
+
+            is_video = isinstance(item, Video)
+            cache_key = ('upscale', "v2_video" if is_video else "v1", self.method if not is_video else 'ffmpeg', self.min_edge, item)
+            item._upscale_data = CachedProperty(*cache_key)
+
+            if item._upscale_data.has_value:
+                self.log.info(f"Using cached upscale data for {item.original_path.value}")
+                self.log.info(f"data: {item._upscale_data.value}")
+                mapping[item] = newitem(item)
             else:
-                self.log.info(f"Need to upscale {image.original_path.value}")
-                toconvert.append(image)
+                self.log.info(f"Need to upscale {item.original_path.value}")
+                toconvert.append(item)
 
         if len(toconvert) == 0:
-            self.log.info(f"No image need upscaling, skipping")
-            dataset.images = [mapping.get(image, image) for image in dataset.images]
+            self.log.info(f"No items need upscaling, skipping")
+            dataset.images = [mapping.get(item, item) for item in dataset.images]
             return dataset
 
+        # Load ESRGAN model if needed (only for images)
         if self.method == UpscaleMethod.ESRGAN:
             from basicsr.archs.rrdbnet_arch import RRDBNet
             from realesrgan import RealESRGANer
             self.model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=23, num_grow_ch=32, scale=2)
             self.upsampler = RealESRGANer(model=self.model, model_path='RealESRGAN_x2plus.pth', scale=2)
 
-        for image in tqdm(toconvert, desc="Upscaling images"):
-            if self.method == UpscaleMethod.PIL:
-                image._upscale_data.value = self.upscale_image_pil(image, self.min_edge)
-            elif self.method == UpscaleMethod.ESRGAN:
-                image._upscale_data.value = self.upscale_image_esrgan(image, self.min_edge)
-            elif self.method == UpscaleMethod.SWINIR:
-                image._upscale_data.value = self.upscale_image_swinir(image, self.min_edge)
-            else:
-                raise Abort(f"Unsupported upscaling method: {self.method}")
-            mapping[image] = newimage(image)
+        for item in tqdm(toconvert, desc="Upscaling media"):
+            is_video = isinstance(item, Video)
 
-        dataset.images = [mapping.get(image, image) for image in dataset.images]
+            if is_video:
+                item._upscale_data.value = self.upscale_video(item, self.min_edge)
+            else:
+                if self.method == UpscaleMethod.PIL:
+                    item._upscale_data.value = self.upscale_image_pil(item, self.min_edge)
+                elif self.method == UpscaleMethod.ESRGAN:
+                    item._upscale_data.value = self.upscale_image_esrgan(item, self.min_edge)
+                elif self.method == UpscaleMethod.SWINIR:
+                    item._upscale_data.value = self.upscale_image_swinir(item, self.min_edge)
+                else:
+                    raise Abort(f"Unsupported upscaling method: {self.method}")
+            mapping[item] = newitem(item)
+
+        dataset.images = [mapping.get(item, item) for item in dataset.images]
         return dataset
 
 __all__ = [ 'Upscale' ]

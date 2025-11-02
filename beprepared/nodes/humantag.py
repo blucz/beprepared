@@ -4,6 +4,7 @@ from beprepared.node import Node
 from beprepared.web import Applet
 from beprepared.workspace import Workspace
 from beprepared.image import Image
+from beprepared.video import Video
 from beprepared.properties import CachedProperty, ConstProperty, ComputedProperty
 
 from fastapi import Request
@@ -41,7 +42,7 @@ class HumanTagApplet(Applet):
             images = with_tag + without_tag 
             start_index = len(with_tag)
             images_data = {
-                'images': [{"id": idx, "tags": get_tags(image), "rejected": get_rejected(image), "objectid": image.objectid.value} for idx,image in enumerate(images)],
+                'images': [{"id": idx, "tags": get_tags(item), "rejected": get_rejected(item), "objectid": item.objectid.value, "is_video": isinstance(item, Video)} for idx,item in enumerate(images)],
                 'start_index': start_index
             }
             return images_data

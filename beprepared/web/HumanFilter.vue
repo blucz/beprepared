@@ -29,7 +29,8 @@
         <div :style="{visibility: canGoPrevious ? 'visible' : 'hidden' }" @click="prevImage" class='left-right-button left-button'><i class="bi bi-arrow-left-circle"></i></div>
 
         <div v-if='!done' class='image-container p-4 rounded'>
-          <img :src="currentImageSrc" class="rounded" :style="imageBorderStyle"/>
+          <video v-if="currentImage && currentImage.is_video" :src="currentImageSrc" class="rounded" :style="imageBorderStyle" controls autoplay loop muted></video>
+          <img v-else :src="currentImageSrc" class="rounded" :style="imageBorderStyle"/>
           <div class='image-info'>
             <div class='x-of-y'>{{currentIndex+1}} / {{images.length}}</div>
             <div v-if="currentImage" class='dimensions'>{{currentImage.width}} × {{currentImage.height}}</div>
@@ -144,9 +145,17 @@
   border: 1px solid #6c757d;
   flex-grow: 0;
   flex-shrink: 0;
-  width: calc(min(800px, 100vw - 200px)); 
-  height: calc(min(800px, 100vw - 200px)); 
+  width: calc(min(800px, 100vw - 200px));
+  height: calc(min(800px, 100vw - 200px));
   max-width: 800px;
+}
+.image-container video,
+.image-container img {
+  width: 100%;
+  height: 100%;
+  max-width: 800px;
+  max-height: 800px;
+  object-fit: contain;
 }
 .image-info {
   text-align: center;
