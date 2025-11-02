@@ -202,6 +202,42 @@ def extract_frame(video_path: str, output_path: str, time_seconds: float = 1.0) 
         raise RuntimeError(f"ffmpeg frame extraction failed: {e.stderr}")
 
 
+def clip_video_temporal(input_path: str, output_path: str, start_time: float,
+                        duration: float, video_codec: str = 'copy') -> None:
+    """
+    Clip a video to a specific time range using ffmpeg.
+
+    Args:
+        input_path: Path to input video
+        output_path: Path to output video
+        start_time: Start time in seconds
+        duration: Duration of the clip in seconds
+        video_codec: Video codec to use ('copy' for fast codec copy, or 'libx264' for re-encoding)
+
+    Raises:
+        RuntimeError: If ffmpeg clip fails
+    """
+    # Use -ss before input for faster seeking (input seeking)
+    # Use -t for duration
+    # Use -avoid_negative_ts to handle timestamp issues
+    cmd = [
+        'ffmpeg',
+        '-ss', str(start_time),
+        '-i', input_path,
+        '-t', str(duration),
+        '-c:v', video_codec,
+        '-c:a', 'copy' if video_codec == 'copy' else 'aac',
+        '-avoid_negative_ts', 'make_zero',
+        '-y',  # Overwrite output file
+        output_path
+    ]
+
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, check=True)
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError(f"ffmpeg clip failed: {e.stderr}")
+
+
 def is_video_file(path: str) -> bool:
     """
     Check if a file is a video based on extension and ffprobe validation.
@@ -230,5 +266,6 @@ __all__ = [
     'convert_video_format',
     'resize_video',
     'extract_frame',
+    'clip_video_temporal',
     'is_video_file'
 ]
