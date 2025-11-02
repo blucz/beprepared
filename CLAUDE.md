@@ -66,6 +66,7 @@ BePrep is a Python-based tool for preparing high-quality image datasets for diff
 - `XGenMMCaption`: xGen multimodal
 - `Florence2Caption`: Microsoft Florence2
 - `MolmoCaption`: Molmo captioning
+- `VLMCaption`: Generic VLM captioning via LiteLLM or OpenAI-compatible endpoints
 
 ### Analysis & Scoring
 - `NudeNet`: NSFW content detection
@@ -205,6 +206,69 @@ from beprepared import *
     >> Save("final_dataset")
 )
 ```
+
+### Using VLMCaption with Custom Endpoints
+
+#### vLLM Endpoint
+```python
+from beprepared import *
+
+# Caption using local vLLM server
+(
+    Load("input_images")
+    >> VLMCaption(
+        base_url="http://localhost:8001/v1",
+        model="QuantTrio/Qwen3-VL-235B-A22B-Instruct-AWQ",
+        parallel=4,
+        temperature=0.7,
+        max_tokens=300
+    )
+    >> Save("output")
+)
+```
+
+#### LiteLLM with Cloud Providers
+```python
+# Using OpenAI GPT-4o (requires OPENAI_API_KEY)
+(
+    Load("input_images")
+    >> VLMCaption(model="gpt-4o")
+    >> Save("output")
+)
+
+# Using Anthropic Claude (requires ANTHROPIC_API_KEY)
+(
+    Load("input_images")
+    >> VLMCaption(
+        model="claude-3-5-sonnet-20241022",
+        parallel=2
+    )
+    >> Save("output")
+)
+```
+
+#### Custom Prompts
+```python
+(
+    Load("input_images")
+    >> VLMCaption(
+        base_url="http://localhost:8001/v1",
+        model="your-model-name",
+        prompt="Describe this image focusing on artistic style and composition.",
+        instructions="Keep the description under 100 words.",
+        target_prop="artistic_caption",  # Store in custom property
+        temperature=0.8
+    )
+    >> Save("output")
+)
+```
+
+**Key Features:**
+- **Dual Mode**: Works with LiteLLM model IDs or custom OpenAI-compatible endpoints
+- **Auto-scaling**: Automatically downscales images >1024px to prevent memory issues
+- **Cached**: Results are cached to avoid reprocessing
+- **Async**: Parallel processing with configurable concurrency
+- **Flexible**: Custom prompts, temperature, max_tokens, and target properties
 
 ## Testing New Nodes
 

@@ -1,9 +1,10 @@
-from beprepared.node import Node 
+from beprepared.node import Node
 from beprepared.image import Image
 from beprepared.properties import CachedProperty
 
-from typing import Callable
+from typing import Callable, Optional
 import asyncio
+import os
 from litellm import acompletion
 from .utils import tqdm
 
@@ -96,22 +97,57 @@ class LLMCaptionVariations(Node):
 
 class LLMCaptionTransform(Node):
     '''Transforms image captions using a language model'''
-    def __init__(self, model: str, prompt: Callable[[Image], str], target_prop: str, parallel: int = 20, temperature = 0.5):
+    def __init__(self,
+                 model: str,
+                 prompt: Callable[[Image], str],
+                 target_prop: str,
+                 base_url: Optional[str] = None,
+                 api_key: Optional[str] = None,
+                 parallel: int = 20,
+                 temperature: float = 0.5,
+                 max_tokens: int = 1000):
         '''Initializes the LLMCaptionTransform node
 
         Args:
-            model (str): The name of the language model to use
+            model (str): LiteLLM model ID (e.g., "gpt-4o", "claude-3-5-sonnet-20241022") or model name for custom endpoint
             prompt (Callable[[Image], str]): A function that takes an image and returns a prompt for the language model
             target_prop (str): The property to store the transformed caption in (default is 'caption')
+            base_url (str): OpenAI-compatible endpoint URL (e.g., "https://localhost:8001/v1").
+                           If not provided, uses standard LiteLLM routing.
+            api_key (str): API key for the endpoint. If not provided, uses environment variables.
+                          Not required for some custom endpoints.
             parallel (int): The number of images to process in parallel
             temperature (float): The temperature to use when sampling from the language model
+            max_tokens (int): Maximum tokens in response (default: 1000)
         '''
         super().__init__()
-        self.model = model
+
+        # Configure model and endpoint (same pattern as VLMCaption)
+        if base_url:
+            # Custom OpenAI-compatible endpoint
+            # For custom endpoints, use openai/ prefix to tell litellm it's OpenAI-compatible
+            self.model = f"openai/{model}"
+            self.api_base = base_url
+            self.custom_llm_provider = "openai"
+
+            # Handle API key
+            if api_key:
+                self.api_key = api_key
+            else:
+                # Some custom endpoints don't require keys, use dummy
+                self.api_key = os.environ.get("OPENAI_API_KEY", "dummy")
+        else:
+            # Standard LiteLLM routing
+            self.model = model
+            self.api_base = None
+            self.api_key = api_key
+            self.custom_llm_provider = None
+
         self.prompt = prompt
         self.target_prop = target_prop
         self.parallel = parallel
         self.temperature = temperature
+        self.max_tokens = max_tokens
 
     def eval(self, dataset):
         needs_caption = []
@@ -141,7 +177,24 @@ class LLMCaptionTransform(Node):
                 async def process_image(image, prop, prompt):
                     async with semaphore:
                         messages = [{"content": prompt, "role": "user"}]
-                        response = await acompletion(model=self.model, messages=messages, temperature=self.temperature)
+
+                        # Build kwargs for acompletion
+                        kwargs = {
+                            'model': self.model,
+                            'messages': messages,
+                            'temperature': self.temperature,
+                            'max_tokens': self.max_tokens,
+                        }
+
+                        # Add custom endpoint settings if provided
+                        if self.api_base:
+                            kwargs['api_base'] = self.api_base
+                        if self.api_key:
+                            kwargs['api_key'] = self.api_key
+                        if self.custom_llm_provider:
+                            kwargs['custom_llm_provider'] = self.custom_llm_provider
+
+                        response = await acompletion(**kwargs)
                         content = response['choices'][0]['message']['content']
                         prop.value = content
                         self.log.debug(f"Transformed caption for image {image.id}: {content}")

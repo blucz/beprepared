@@ -27,3 +27,5 @@ from beprepared.nodes.florence2caption import Florence2Caption, Florence2Task
 from beprepared.nodes.molmocaption import MolmoCaption
 from beprepared.nodes.anonymize import Anonymize, AnonymizeMethod
 from beprepared.nodes.crop import CropToAspect
+from beprepared.nodes.vlmcaption import VLMCaption
+from beprepared.nodes.vlmscorer import VLMScorer
